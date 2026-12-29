@@ -13,6 +13,15 @@ button { cursor: pointer; }
 .panel { position: absolute; z-index: 1; top: 50%; transform: translateY(-50%); max-height: 38rem; padding: 1.1rem; background: var(--glass); border: 1px solid var(--edge); border-radius: 12px; display: flex; flex-direction: column; }
 #left { left: 2.2rem; width: 25.5rem; }
 .plain #left { width: 22rem; }
+/* The barber's own colour, above the swatches. */
+.hair-mix { grid-column: 1 / -1; display: grid; gap: .5rem; padding: .5rem .65rem .7rem; background: var(--tile); border-radius: 6px; }
+.mix-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.mix-head .field { flex: none; width: 6rem; text-align: center; text-transform: uppercase; }
+.mix-pad, .mix-hue { position: relative; border-radius: 5px; touch-action: none; }
+.mix-pad { height: 5.6rem; cursor: crosshair; background: linear-gradient(0deg, #000, transparent), linear-gradient(90deg, #fff, var(--pure, #8f6b49)); }
+.mix-hue { height: .75rem; cursor: ew-resize; background: linear-gradient(90deg, red, #ff0, lime, cyan, blue, #f0f, red); }
+.hair-mix i { position: absolute; width: .8rem; height: .8rem; margin: -.4rem; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #171411; pointer-events: none; }
+.mix-hue i { top: 50%; }
 #right { right: 2.2rem; width: 18.5rem; }
 body:not(.plain) #left { height: 38rem; }
 .none { visibility: hidden; }
@@ -29,6 +38,9 @@ small { font-size: .88rem; }
 #rail img { width: 100%; height: 100%; object-fit: contain; display: block; opacity: .5; }
 #rail button:hover img, #rail .on img { opacity: 1; }
 #rail .on { border-color: var(--gold); }
+#rail .glyph { display: block; height: 100%; padding: .24rem 0; color: var(--gold); opacity: .6; }
+#rail .glyph svg { display: block; width: 100%; height: 100%; }
+#rail button:hover .glyph, #rail .on .glyph { color: var(--hi); opacity: 1; }
 .tools { display: flex; gap: .4rem; margin-top: .5rem; }
 .field { flex: 1; min-width: 0; height: 2.1rem; background: #0c0e10; border: 1px solid rgba(255, 255, 255, .12); border-radius: 6px; padding: 0 .65rem; text-align: left; user-select: text; }
 .field::placeholder { color: var(--soft); opacity: 1; }
@@ -44,6 +56,11 @@ small { font-size: .88rem; }
 .piece i { font-style: normal; color: var(--gold); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .piece.on, .outfit.on { border-color: var(--gold); background: var(--on); }
 .empty { color: var(--soft); padding: .6rem 0; grid-column: 1 / -1; }
+.piece .swatch, .row .swatch { border-radius: 5px; border: 1px solid rgba(255, 255, 255, .15); }
+span.blank svg { display: block; width: 100%; height: 100%; }
+.piece span.blank { padding: .8rem 0; color: var(--gold); opacity: .7; }
+.piece span.swatch { padding: 0; opacity: 1; }
+.row span.blank:not(.swatch) { padding: .4rem; color: var(--soft); }
 #rows { flex: 1; min-height: 0; overflow-y: auto; margin-right: -.6rem; padding-right: .45rem; }
 .row { display: grid; grid-template-columns: 2.4rem 1fr auto; gap: .6rem; align-items: center; padding: .3rem 0; }
 .row img, .row .blank { width: 2.4rem; height: 2.4rem; object-fit: contain; background: var(--tile); border-radius: 5px; }

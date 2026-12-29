@@ -1,8 +1,8 @@
 "use strict";
-// fh-clothing: a clothing shop and a wardrobe. The page only says which piece or which outfit; prices, room, money, distance and whose things
+// fh-clothing: a clothing shop, a wardrobe and a barber. The page only says which piece or which outfit; prices, room, money, distance and whose things
 // they are is all decided here, one request at a time for each player.
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
-const createFitting = require("./fitting.js"), createTill = require("./till.js"), createWardrobe = require("./wardrobe.js");
+const createFitting = require("./fitting.js"), createTill = require("./till.js"), createWardrobe = require("./wardrobe.js"), barber = require("./barber.js");
 const { parse: parseSettings, forSale, DEFAULTS } = require("./settings.js"), PIECES = require("./pieces.js");
 const { text, pageOf, namesOf, Refusal } = require("./lang.js");
 const { SLOTS, slotOf } = createFitting, NAME = "fh-clothing";
@@ -59,7 +59,7 @@ const fitting = createFitting({
 });
 const journal = createTill.createJournal({ fs, path, file: path.resolve(process.cwd(), "data/fh-clothing-payments.json"), log });
 const till = createTill({
-  rows, bank, journal, memo: () => t("shop"), newVariation, characterId, log,
+  rows, bank, journal, memo: () => t("shop"), holds: (character, change) => barber.holds(core, character, change), newVariation, characterId, log,
   owned: async (player) => [...rows(player), ...(boxes() ? await boxes().list(player, "wardrobe") : [])],
   newReference: (id) => `${NAME}:${id}:${Date.now().toString(36)}${crypto.randomBytes(4).toString("hex")}`,
 });
@@ -67,7 +67,8 @@ const wardrobe = () => createWardrobe({ rows, boxes, characterId, put: fitting.p
   store: { get: (id) => core.metadata.getCharacter(id, OUTFITS), set: (id, list) => core.metadata.setCharacter(id, OUTFITS, list) } });
 
 // ---- one thing at a time for each player
-const sessions = new Map(), queues = new Map(); // playerId -> { kind, point, fit, busy }
+const sessions = new Map(), queues = new Map(); // playerId -> { kind, character, point, fit, busy }
+const paid = new Map(); // playerId -> the barber change last paid for, until their game has shown it or said it could not
 function inTurn(player, work) {
   const next = (queues.get(player.id) || Promise.resolve()).then(work).catch((error) => { send(player, "error", { message: reason(error) }); });
   queues.set(player.id, next);
@@ -82,30 +83,34 @@ const near = (player, point, more = 1) => {
 };
 function here(player) {
   const s = sessions.get(player.id);
-  if (!s || s.fit.over || characterId(player) !== s.fit.character) throw new Refusal("closed");
+  if (!s || (s.fit && s.fit.over) || characterId(player) !== s.character) throw new Refusal("closed");
   if (!near(player, s.point, 1.5)) throw new Refusal("far");
   return s;
 }
 
-async function shopModel(player) {
+async function money(player) {
   let inBank = null;
   if (bank()) { try { const account = await bank().accounts.personal(player); inBank = Math.max(0, Number(account.balance) || 0); } catch (_) {} }
-  return { cash: till.cashOf(player), bank: inBank, owned: [...new Set(rows(player).filter((r) => slotOf(r.itemId)).map((r) => r.itemId))], basket: settings.maxBasket };
+  return { cash: till.cashOf(player), bank: inBank };
 }
-const modelOf = async (player, s) => (s.kind === "shop" ? shopModel(player) : wardrobe().model(player));
+async function shopModel(player) {
+  return { ...(await money(player)), owned: [...new Set(rows(player).filter((r) => slotOf(r.itemId)).map((r) => r.itemId))], basket: settings.maxBasket };
+}
+const modelOf = async (player, s) => (s.kind === "shop" ? shopModel(player) : s.kind === "barber" ? money(player) : wardrobe().model(player));
 const bodyOf = (player) => { try { return player.getLook().gender === "female" ? "f" : "m"; } catch (_) { return player.gender === "female" ? "f" : "m"; } };
-const wearing = (s) => Object.fromEntries(Object.entries(s.fit.wanted).filter(([, id]) => id));
+const wearing = (s) => (s.fit ? Object.fromEntries(Object.entries(s.fit.wanted).filter(([, id]) => id)) : {});
 const refresh = async (player, s, more) => send(player, "model", { ...(await modelOf(player, s)), trying: wearing(s), ...more });
 
 const open = (player, kind, point) => inTurn(player, async () => {
   const id = characterId(player);
   if (id === null) throw new Refusal("noCharacter");
   if (sessions.has(player.id)) return;
+  if (kind === "barber" && !settings.barber) throw new Refusal("barberClosed");
   if (!player.gear || !player.inventory || !player.gear.equipped()) throw new Refusal("notReady");
   if (!(await putRight(player))) throw new Refusal("puttingBack");
-  const s = { kind, point: point || null, fit: fitting.start(player), busy: false };
+  const s = { kind, character: id, point: point || null, fit: kind === "barber" ? null : fitting.start(player), busy: false };
   sessions.set(player.id, s);
-  send(player, "open", { kind, title: (point && point.label) || t(kind), words: pageOf(settings.language), body: bodyOf(player), house: String(player.house || ""), goods: kind === "shop" ? goods : [], names: namesOf(settings.language, settings.names), model: { ...(await modelOf(player, s)), trying: {} } });
+  send(player, "open", { kind, title: (point && point.label) || t(kind), words: pageOf(settings.language), body: bodyOf(player), house: String(player.house || ""), goods: kind === "shop" ? goods : [], names: namesOf(settings.language, settings.names), ...(kind === "barber" ? { barber: { tabs: barber.tabsOf(settings).map((cat) => ({ cat, price: barber.priceOf(cat, settings) })) } } : {}), model: { ...(await modelOf(player, s)), trying: {} } });
 });
 // What was lent goes back before anything else is done. Afterwards they try on from what they have then.
 async function undress(player, s) {
@@ -116,16 +121,16 @@ async function settled(player, s) { if (s.fit.lent.length) return; /* still lent
 async function working(player, work, done) {
   const s = here(player);
   let result;
-  try { await undress(player, s); result = await work(s); } finally { if (sessions.get(player.id) === s) { await settled(player, s); s.busy = false; await refresh(player, s); } }
+  try { if (s.fit) await undress(player, s); result = await work(s); } finally { if (sessions.get(player.id) === s) { if (s.fit) await settled(player, s); s.busy = false; await refresh(player, s); } }
   if (done) send(player, "done", { message: typeof done === "function" ? done(result) : t(done) });
 }
 const close = (player, told) => inTurn(player, async () => {
   const s = sessions.get(player.id);
   if (!s) return;
   if (told) send(player, "close");
-  const back = await fitting.end(player, s.fit);
+  const back = s.fit ? await fitting.end(player, s.fit) : true;
   sessions.delete(player.id);
-  fitting.leave(player, s.fit);
+  if (s.fit) fitting.leave(player, s.fit);
   if (!back && online(player)) { log.warn(`Clothes lent to #${player.id} are not all back yet`); setTimeout(() => comeBack(player), 5000); }
 });
 
@@ -162,6 +167,34 @@ async function buy(player, req) {
   }, () => t("bought", { n: ids.length, total }));
 }
 const told = ({ missing, failed, full }) => [missing ? t("missing", { n: missing }) : "", failed ? t("refused", { n: failed }) : "", full ? t("stays") : ""].filter(Boolean).join(" ") || t("dressed");
+// The barber: every change is paid for on its own. It is paid and written down with the character, or neither; then their game shows it.
+async function changeLook(player, req) {
+  const s = here(player), how = req.pay === "bank" ? "bank" : "cash";
+  let total = 0;
+  await working(player, async () => {
+    const character = s.character, look = await barber.base(core, player, character);
+    if (!look) throw new Refusal("lookNotReady");
+    const patch = barber.validate(req.patch, barber.tabsOf(settings), look), cats = Object.keys(patch);
+    total = cats.reduce((sum, cat) => sum + (patch[cat] === "" ? 0 : barber.priceOf(cat, settings)), 0); // taking the beard off is free
+    here(player);
+    const apply = async () => {
+      await barber.save(core, player, character, patch);
+      log.info(`#${player.id} (character ${character}) ${total ? `paid ${total} (${how})` : "changed for free"} at the barber: ${cats.join(", ")}`);
+      paid.set(player.id, { character, patch });
+      send(player, "apply", { patch });
+    };
+    if (total > 0) await till.charge(player, total, how, t("barber"), patch, apply);
+    else await apply().catch((error) => { log.warn(error.message); throw new Refusal("changeFailed"); });
+  }, () => (total > 0 ? t("changed", { total }) : t("changedFree")));
+}
+// Their game could not take the change into its creator: the server puts the look on them itself. Only what was just paid, and only once.
+Events.onClient(`${NAME}:unapplied`, (player) => {
+  const last = player && paid.get(player.id);
+  if (!last || characterId(player) !== last.character) return;
+  paid.delete(player.id);
+  try { player.setLook(barber.merge(player.getLook(), last.patch), (error) => { if (error) log.warn(`The barber change is on from the next visit: ${error.message || error.code}`); }); }
+  catch (error) { log.warn(`The barber change is on from the next visit: ${error.message}`); }
+});
 const inWardrobe = (work, done) => (player, req) => { only(here(player), "wardrobe"); return working(player, () => work(player, req), done); };
 const actions = {
   buy,
@@ -171,6 +204,7 @@ const actions = {
   wear: inWardrobe((p, req) => wardrobe().wear(p, index(req)), told),
   keep: inWardrobe((p, req) => wardrobe().keep(p, piece(req)), "putAway"),
   take: inWardrobe((p, req) => wardrobe().take(p, piece(req)), "inBag"),
+  change: (player, req) => { only(here(player), "barber"); return changeLook(player, req); },
 };
 const parse = (text) => { try { if (typeof text === "string" && text.length > 8192) return {}; const v = typeof text === "string" ? JSON.parse(text || "{}") : text; return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (_) { return {}; } };
 const from = (event, act) => Events.onClient(`${NAME}:${event}`, (player, text) => {
@@ -179,6 +213,15 @@ const from = (event, act) => Events.onClient(`${NAME}:${event}`, (player, text) 
 });
 from("try", tryOn);
 Events.onClient(`${NAME}:closed`, (player) => { if (player) close(player); });
+// The player's game would not let the barber open: the window is dropped before it is shown.
+Events.onClient(`${NAME}:busy`, (player) => {
+  if (!player) return;
+  inTurn(player, async () => {
+    const s = sessions.get(player.id);
+    if (s && s.kind === "barber") { sessions.delete(player.id); if (s.fit) fitting.leave(player, s.fit); }
+    send(player, "error", { message: t("barberBusy") });
+  });
+});
 for (const [name, act] of Object.entries(actions)) from(name, (player, req) => {
   const s = sessions.get(player.id);
   if (!s || s.asked) return; // a second click on the same button
@@ -208,10 +251,10 @@ function gone(player) {
   const s = player && sessions.get(player.id);
   if (!s) return;
   sessions.delete(player.id);
-  fitting.leave(player, s.fit);
+  if (s.fit) fitting.leave(player, s.fit);
   send(player, "close");
 }
-Events.on("playerDisconnect", (player) => { if (player) { gone(player); queues.delete(player.id); } });
+Events.on("playerDisconnect", (player) => { if (player) { gone(player); queues.delete(player.id); paid.delete(player.id); } });
 Events.on("hmp:character:unloading", (e) => gone(e && e.session && e.session.player));
 Events.on("hmp:character:loaded", (e) => { const player = e && e.session && e.session.player; if (player) setTimeout(() => comeBack(player), 5000); });
 setInterval(() => { for (const player of PlayerManager.getAll()) { const s = sessions.get(player.id); if (s && !s.busy && !near(player, s.point, 1.5)) close(player, true); } }, 1000);
@@ -225,10 +268,13 @@ function place() {
   offers = []; prompts = [];
   const interact = soft("hmp-interact");
   if (!interact || !interact.register) return;
-  for (const [kind, list, label] of [["shop", settings.shops, t("browse")], ["wardrobe", settings.wardrobes, t("open")]]) for (const p of list) {
+  for (const [kind, list, label] of [["shop", settings.shops, t("browse")], ["wardrobe", settings.wardrobes, t("open")], ["barber", settings.barber ? settings.barbers : [], t("browseHair")]]) for (const p of list) {
+    // Who stands there. A body the game does not know leaves the place as it is without one.
+    const npc = kind !== "wardrobe" && /^[A-Za-z0-9_]{1,64}$/.test(String(p.npc || "")) ? { character: { characterId: String(p.npc), yaw: Number(p.yaw) || 0 } } : {};
+    const offer = (body) => offers.push(interact.register({ id: `${NAME}.${kind}.${p.name}`, resource: NAME, label, description: p.label || "", position: { x: p.x, y: p.y, z: p.z }, ...(p.areaId ? { areaId: p.areaId } : {}),
+        radius: Number(p.radius) || RADIUS, promptOffsetZ: UP, requirements: { character: true }, handler: ({ player }) => { if (near(player, p, 1.5)) open(player, kind, p); }, ...body }));
     try {
-      offers.push(interact.register({ id: `${NAME}.${kind}.${p.name}`, resource: NAME, label, description: p.label || "", position: { x: p.x, y: p.y, z: p.z }, ...(p.areaId ? { areaId: p.areaId } : {}),
-        radius: Number(p.radius) || RADIUS, promptOffsetZ: UP, requirements: { character: true }, handler: ({ player }) => { if (near(player, p, 1.5)) open(player, kind, p); } }));
+      try { offer(npc); } catch (error) { if (!npc.character) throw error; log.warn(`${kind} '${p.name}' has nobody standing there, '${p.npc}': ${error.message}`); offer({}); }
       prompts.push({ id: `${NAME}.${kind}.${p.name}`, x: p.x, y: p.y, z: p.z, up: UP, text: label });
     } catch (error) { log.warn(`${kind} '${p.name}' has no prompt: ${error.message}`); }
   }
@@ -239,27 +285,46 @@ async function isStaff(player) {
   const admin = soft("hmp-admin");
   try { return Boolean(admin && await admin.permissions.has(player, "command.clothing")); } catch (_) { return false; }
 }
-const KINDS = { clothingshop: ["shop", "shops"], wardrobe: ["wardrobe", "wardrobes"] };
+const KINDS = { clothingshop: ["shop", "shops"], wardrobe: ["wardrobe", "wardrobes"], barber: ["barber", "barbers"] };
 async function command(player, word, args) {
   const [kind, list] = KINDS[word], say = (text) => player.sendChat(`[${kind}] ${text}`), what = String(args[0] || "").toLowerCase(), staff = await isStaff(player);
-  if (word === "wardrobe" && !what && (staff || settings.wardrobeAnywhere)) return open(player, kind, null);
-  if (!staff) return say(word === "wardrobe" ? t("goThere") : "You do not have permission to do that.");
+  const anywhere = word === "wardrobe" ? settings.wardrobeAnywhere : settings.barberAnywhere;
+  if ((word === "wardrobe" || word === "barber") && !what && (staff || anywhere)) return open(player, kind, null);
+  if (!staff) return say(word === "wardrobe" ? t("goThere") : word === "barber" ? t("goThereBarber") : "You do not have permission to do that.");
   const name = String(args[1] || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40), points = settings[list];
   if (what === "open") return open(player, kind, null);
   if (what === "list") return say(points.length ? points.map((p) => p.name + (p.label ? ` (${p.label})` : "")).join(", ") : "None yet.");
   if (what === "reload") { const fine = load(); place(); return say(fine ? `Settings read again: ${goods.length} pieces for sale.` : "data/fh-clothing.json has a mistake in it, look at the server's console."); }
-  if (what !== "add" && what !== "remove") return say(`/${word} add <name> [label], remove <name>, list, open, reload`);
+  const manned = word !== "wardrobe";
+  if (what !== "add" && what !== "remove" && !(what === "npc" && manned)) return say(`/${word} add <name> [label], remove <name>, ${manned ? "npc <name> [character | off], " : ""}list, open, reload`);
   if (!name) return say(`Give it a name: /${word} ${what} <name>`);
   const others = points.filter((p) => p.name !== name);
   if (what === "remove" && others.length === points.length) return say(`There is no '${name}'.`);
+  const spot = () => {
+    let location = null;
+    try { location = player.location(); } catch (_) {}
+    const at = player.position;
+    return { x: Math.round(at.x), y: Math.round(at.y), z: Math.round(at.z), yaw: Math.round(Number(location && location.yaw) || 0), area: location && location.areaId };
+  };
+  if (what === "npc") {
+    const old = points.find((p) => p.name === name), who = String(args[2] || "");
+    if (!old) return say(`There is no '${name}'.`);
+    if (/^off$/i.test(who)) { const { npc, yaw, ...rest } = old; others.push(rest); }
+    else {
+      const npc = who || old.npc || settings[`${kind}Npc`] || DEFAULTS[`${kind}Npc`];
+      let known = /^[A-Za-z0-9_]{1,64}$/.test(npc);
+      try { known = known && Character.isAllowed(npc); } catch (_) {}
+      if (!known) return say(`The game has no character '${npc}'. The names are in the README of hmp-interact.`);
+      const { area, ...at } = spot(), { areaId, virtualWorld, ...rest } = old; // it comes to where the staff stands
+      others.push({ ...rest, ...at, npc, ...(area ? { areaId: area } : {}), ...(world(player) ? { virtualWorld: world(player) } : {}) });
+    }
+  }
   if (what === "add") {
-    const at = player.position, label = args.slice(2).join(" ").trim().slice(0, 60);
-    let area = null;
-    try { area = player.location() && player.location().areaId; } catch (_) {}
-    others.push({ name, ...(label ? { label } : {}), x: Math.round(at.x), y: Math.round(at.y), z: Math.round(at.z), radius: RADIUS, ...(area ? { areaId: area } : {}), ...(world(player) ? { virtualWorld: world(player) } : {}) });
+    const { area, yaw, ...at } = spot(), npc = manned && settings[`${kind}Npc`], label = args.slice(2).join(" ").trim().slice(0, 60);
+    others.push({ name, ...(label ? { label } : {}), ...at, radius: RADIUS, ...(npc ? { npc, yaw } : {}), ...(area ? { areaId: area } : {}), ...(world(player) ? { virtualWorld: world(player) } : {}) });
   }
   raw[list] = others; write(); settings = parseSettings(raw); place();
-  say(what === "add" ? `'${name}' is here now.` : `'${name}' is gone.`);
+  say(what === "add" ? `'${name}' is here now.` : what === "npc" ? (/^off$/i.test(String(args[2] || "")) ? `Nobody stands at '${name}' now.` : `Here they are, at '${name}'.`) : `'${name}' is gone.`);
 }
 Events.on("chatCommand", (player, _message, word, args) => { const w = String(word || "").toLowerCase().replace(/^\//, ""); if (player && KINDS[w]) command(player, w, Array.isArray(args) ? args : String(args || "").split(/\s+/).filter(Boolean)).catch((error) => log.warn(`/${w}: ${error.message}`)); });
 
@@ -272,4 +337,4 @@ Events.on("resourceStop", (name) => {
 });
 load(); place();
 for (const player of PlayerManager.getAll()) comeBack(player);
-log.info(`Ready: ${goods.length} pieces for sale, ${settings.shops.length} shop(s), ${settings.wardrobes.length} wardrobe(s).`);
+log.info(`Ready: ${goods.length} pieces for sale, ${settings.shops.length} shop(s), ${settings.wardrobes.length} wardrobe(s), ${settings.barbers.length} barber(s).`);
