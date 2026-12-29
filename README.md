@@ -20,7 +20,7 @@ Free and open source (MIT). Questions and bug reports: open an issue or write on
 | `hmp-lib`, `hmp-core` | Always |
 | `hmp-interact` | For the prompt at the places. Without it only the commands open the windows |
 | `hmp-banking` | To pay by bank. Without it the shop takes cash only |
-| [`fh-inventory`](https://github.com/jstFrost/fh-inventory) 1.2 or newer | To really wear a piece while trying it on, and to keep clothes in the wardrobe. Without it, or with an older one, clothes are drawn on the character, and the wardrobe only saves outfits. **1.2 is not out yet: it is the next update of fh-inventory** |
+| [`fh-inventory`](https://github.com/jstFrost/fh-inventory) 1.2 or newer | To really wear a piece while trying it on, and to keep clothes in the wardrobe. Without it, or with an older one, clothes are drawn on the character, and the wardrobe only saves outfits. |
 
 ## Commands
 
