@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Clothes</title><link rel="stylesheet" href="style.css"></head>
+<body hidden>
+<div class="panel" id="left">
+    <header><h1 id="title"></h1><span id="money"></span></header><nav id="rail"></nav><p class="soft" id="hint"></p>
+    <div class="tools" id="tools"><input id="search" class="field" spellcheck="false" autocomplete="off"><button id="sort" class="field" type="button"></button></div>
+    <div id="list"></div>
+    <form id="new"><input id="name" class="field" maxlength="28" spellcheck="false" autocomplete="off"><button class="btn" type="submit" data-word="save"></button></form>
+</div>
+<div id="stage"></div>
+<p id="notice" role="status"></p>
+<p id="keys"><span><b data-word="drag"></b> <i data-word="turn"></i></span><span><b data-word="wheel"></b> <i data-word="zoom"></i></span><span><b data-word="esc"></b> <i data-word="close"></i></span></p>
+<div class="panel" id="right"><h2 id="side"></h2><div id="rows"></div><div class="sum" id="sum"></div><div id="act"></div></div>
+<script src="icons.js"></script><script src="app.js"></script>
+</body>
+</html>
