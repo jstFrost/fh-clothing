@@ -27,7 +27,13 @@ Free and open source (MIT). Questions and bug reports: open an issue or write on
 
 ## Commands
 
-For the `admin` group, or the hmp-admin permission `command.clothing`.
+For staff, which is any of these:
+
+- the `admin` group: nothing to set
+- in `afk-adminmenu`, a role with the permission `world`: its `admin` and `owner` have it
+- in `hmp-admin`, a group with the permission `command.clothing`. In `data/hmp-admin.json`, add to the list `roleRules`, with the name of your group, and restart the server: `{ "group": "moderator", "minimumGrade": 1, "capabilities": ["command.clothing"] }`
+
+Opening `/admin` with the bootstrap secret does not put you in the `admin` group.
 
 | | |
 | --- | --- |

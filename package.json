@@ -1,6 +1,6 @@
 {
   "name": "fh-clothing",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "author": "FrostHub",
   "description": "Clothing shop, wardrobe and barber: try clothes on, change hair and makeup for a price, pay in cash or by bank, save outfits and keep clothes out of the bag.",
   "license": "MIT",
@@ -13,6 +13,8 @@
       { "name": "hmp-core", "version": "0.13.0" },
       { "name": "hmp-interact", "version": "0.13.0", "optional": true },
       { "name": "hmp-banking", "version": "0.13.0", "optional": true },
+      { "name": "hmp-admin", "version": "0.13.0", "optional": true },
+      { "name": "afk-adminmenu", "version": "1.0.0", "optional": true },
       { "name": "fh-inventory", "version": "1.2.0", "optional": true }
     ],
     "errorBehavior": "stop",

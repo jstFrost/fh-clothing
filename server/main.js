@@ -283,7 +283,9 @@ function place() {
 async function isStaff(player) {
   try { if (await core.groups.has(player, "admin", 0)) return true; } catch (_) {}
   const admin = soft("hmp-admin");
-  try { return Boolean(admin && await admin.permissions.has(player, "command.clothing")); } catch (_) { return false; }
+  try { if (admin && await admin.permissions.has(player, "command.clothing") === true) return true; } catch (_) {}
+  const menu = soft("afk-adminmenu");
+  try { return Boolean(menu && await menu.admin.can(player, "world") === true); } catch (_) { return false; }
 }
 const KINDS = { clothingshop: ["shop", "shops"], wardrobe: ["wardrobe", "wardrobes"], barber: ["barber", "barbers"] };
 async function command(player, word, args) {
