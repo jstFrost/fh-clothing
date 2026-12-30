@@ -23,7 +23,7 @@ module.exports = function createPrompt({ name, quiet }) {
   }
   function draw(at, key) {
     if (quiet()) Hud.hidePrompt();
-    else if (latin(at.text)) Hud.showPrompt(key.label, at.text, at.x, at.y, at.z + at.up);
+    else if (key.readable && latin(at.text)) Hud.showPrompt(key.label, at.text, at.x, at.y, at.z + at.up);
     else Hud.showPrompt(key.label, at.text, at.x, at.y, at.z + at.up, FONT);
   }
   function look() {
@@ -51,8 +51,9 @@ module.exports = function createPrompt({ name, quiet }) {
     points = (Array.isArray(next.points) ? next.points : []).filter((p) => p && p.text);
     if (!points.length) return;
     const plain = points.every((p) => latin(p.text));
-    if (!plain && !registered) registered = attempt("font", () => { Fonts.register(FONT, FILE); return true; }) === true;
-    if (plain || registered) look();
+    const key = theirKey();
+    if ((!plain || (key && !key.readable)) && !registered) registered = attempt("font", () => { Fonts.register(FONT, FILE); return true; }) === true;
+    if ((plain && (!key || key.readable)) || registered) look();
   });
   return { stop };
 };
